@@ -114,6 +114,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh release upload "$GITHUB_REF_NAME" dist/HeliBoardFA.apk --clobber || \
           gh release create "$GITHUB_REF_NAME" dist/HeliBoardFA.apk \
             --title "HeliBoard FA $GITHUB_REF_NAME" \
             --notes "Persian + English HeliBoard fork with built-in offline tinyasr voice typing (arm64). Install the APK, enable HeliBoard FA in Android keyboard settings, and tap the microphone key in the bottom row."

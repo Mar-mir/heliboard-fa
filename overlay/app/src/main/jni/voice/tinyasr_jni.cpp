@@ -96,7 +96,7 @@ Java_helium314_keyboard_latin_voice_TinyAsrNative_nativeSessionNew(JNIEnv* env, 
     char err[512] = {0};
     tinyasr_session* session = tinyasr_session_new(
             reinterpret_cast<const tinyasr_models*>(modelsPtr), language.c_str(),
-            nullptr /* clock */, 0 /* beam: default */, 0 /* low_cpu */, err, sizeof err);
+            nullptr /* clock */, 8 /* beam: wider for accuracy */, 0 /* low_cpu */, err, sizeof err);
     if (session == nullptr) {
         LOGE("tinyasr_session_new(%s) failed: %s", language.c_str(), err);
         if (errorOut != nullptr && env->GetArrayLength(errorOut) > 0) {

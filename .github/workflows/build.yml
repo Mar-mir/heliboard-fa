@@ -81,15 +81,29 @@ jobs:
           ls -lh heliboard/app/src/main/assets/voice/
           python3 tools/apply_patch.py heliboard
 
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is not set" >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/heliboardfa.keystore"
+          ls -lh "$RUNNER_TEMP/heliboardfa.keystore"
+
       - name: Build APK
         working-directory: heliboard
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/heliboardfa.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease --stacktrace
 
       - name: Verify APK
         run: |
-          APK=$(ls heliboard/app/build/outputs/apk/debug/*.apk | head -1)
+          APK=$(ls heliboard/app/build/outputs/apk/release/*.apk | head -1)
           echo "APK: $APK"
           ls -lh "$APK"
           unzip -l "$APK" | grep -E "assets/voice/|lib/arm64-v8a/"

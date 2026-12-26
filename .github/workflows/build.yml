@@ -1,0 +1,116 @@
+name: Build HeliBoard FA APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  HELIBOARD_COMMIT: 106386356f0ff5b13ab6617bca4d1cea4d9513e6
+  TINYASR_COMMIT: 39021c5372df3d311c9968583c60331e03ab097b
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone HeliBoard (pinned)
+        run: |
+          git clone --filter=blob:none https://github.com/HeliBorg/HeliBoard.git heliboard
+          git -C heliboard checkout "$HELIBOARD_COMMIT"
+
+      - name: Clone tinyasr sources + en-fa model only (pinned)
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/dkaraush/tinyasr.git tinyasr
+          cd tinyasr
+          git sparse-checkout init --no-cone
+          git sparse-checkout set \
+            "/Cargo.toml" "/LICENSE" "/include/**" "/src/**" \
+            "/models/en-fa.tzf.gz" "/models/silero_vad.onnx.gz"
+          git checkout "$TINYASR_COMMIT"
+          ls -lh models/
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK 28
+        run: sdkmanager "ndk;28.0.13004108"
+
+      - name: Set up Rust for Android arm64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build tinyasr static library (arm64)
+        run: |
+          NDK="$ANDROID_HOME/ndk/28.0.13004108"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android21-clang"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android21-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo build --release --features c-api --target aarch64-linux-android \
+            --manifest-path tinyasr/Cargo.toml
+          ls -lh tinyasr/target/aarch64-linux-android/release/libtinyasr.a
+
+      - name: Assemble fork (overlay + patches + model assets)
+        run: |
+          cp -r overlay/* heliboard/
+          mkdir -p heliboard/app/src/main/jni/voice/prebuilt/arm64-v8a
+          cp tinyasr/target/aarch64-linux-android/release/libtinyasr.a \
+             heliboard/app/src/main/jni/voice/prebuilt/arm64-v8a/
+          cp tinyasr/include/tinyasr.h heliboard/app/src/main/jni/voice/
+          mkdir -p heliboard/app/src/main/assets/voice
+          cp tinyasr/models/en-fa.tzf.gz tinyasr/models/silero_vad.onnx.gz \
+             heliboard/app/src/main/assets/voice/
+          gzip -t heliboard/app/src/main/assets/voice/en-fa.tzf.gz
+          gzip -t heliboard/app/src/main/assets/voice/silero_vad.onnx.gz
+          python3 tools/apply_patch.py heliboard
+
+      - name: Build APK
+        working-directory: heliboard
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Verify APK
+        run: |
+          APK=$(ls heliboard/app/build/outputs/apk/debug/*.apk | head -1)
+          echo "APK: $APK"
+          ls -lh "$APK"
+          unzip -l "$APK" | grep -E "assets/voice/|lib/arm64-v8a/" || true
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT2" dump permissions "$APK" | tee permissions.txt
+          grep -q "RECORD_AUDIO" permissions.txt
+          if grep -q "android.permission.INTERNET" permissions.txt; then
+            echo "ERROR: APK must not request INTERNET permission" >&2
+            exit 1
+          fi
+          "$AAPT2" dump badging "$APK" | head -5
+          mkdir -p dist
+          cp "$APK" dist/HeliBoardFA.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeliBoardFA-apk
+          path: dist/HeliBoardFA.apk
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/HeliBoardFA.apk \
+            --title "HeliBoard FA $GITHUB_REF_NAME" \
+            --notes "Persian + English HeliBoard fork with built-in offline tinyasr voice typing (arm64). Install the APK, enable HeliBoard FA in Android keyboard settings, and tap the microphone key in the bottom row."

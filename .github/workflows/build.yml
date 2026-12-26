@@ -41,11 +41,14 @@ jobs:
           java-version: "17"
           distribution: temurin
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK 28
-        run: sdkmanager "ndk;28.0.13004108"
+      - name: Prepare Android SDK / NDK 28 (preinstalled on the runner)
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          if [ ! -d "$ANDROID_HOME/ndk/28.0.13004108" ]; then
+            sdkmanager "ndk;28.0.13004108"
+          fi
+          ls "$ANDROID_HOME/ndk"
 
       - name: Set up Rust for Android arm64
         uses: dtolnay/rust-toolchain@stable

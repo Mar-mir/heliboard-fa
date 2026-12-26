@@ -39,7 +39,7 @@ patch("app/build.gradle.kts", [
     ('abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))',
      'abiFilters.addAll(listOf("arm64-v8a"))', 1),
     ('versionName = "4.3-beta2"',
-     'versionName = "4.3-beta2-fa4"', 1),
+     'versionName = "4.3-beta2-fa5"', 1),
     ('            applicationIdSuffix = ".debug"\n', '', 2),
     ('output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
      'output.outputFileName = "HeliBoardFA_${defaultConfig.versionName}-${variant.buildType}.apk"', 1),
@@ -57,6 +57,11 @@ patch("app/build.gradle.kts", [
     }
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true''', 1),
+    ('''            // and for better performance in case users want to install a debug APK
+            isMinifyEnabled = true''',
+     '''            // and for better performance in case users want to install a debug APK
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true''', 1),
 ])

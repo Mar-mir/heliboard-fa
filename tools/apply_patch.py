@@ -39,10 +39,26 @@ patch("app/build.gradle.kts", [
     ('abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))',
      'abiFilters.addAll(listOf("arm64-v8a"))', 1),
     ('versionName = "4.3-beta2"',
-     'versionName = "4.3-beta2-fa3"', 1),
+     'versionName = "4.3-beta2-fa4"', 1),
     ('            applicationIdSuffix = ".debug"\n', '', 2),
     ('output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
      'output.outputFileName = "HeliBoardFA_${defaultConfig.versionName}-${variant.buildType}.apk"', 1),
+    ('''    buildTypes {
+        release {
+            isMinifyEnabled = true''',
+     '''    signingConfigs {
+        create("release") {
+            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "missing.keystore")
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "heliboardfa"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            storeType = "PKCS12"
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true''', 1),
 ])
 
 patch("app/src/main/res/values/donottranslate.xml", [

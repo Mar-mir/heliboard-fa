@@ -74,10 +74,11 @@ jobs:
              heliboard/app/src/main/jni/voice/prebuilt/arm64-v8a/
           cp tinyasr/include/tinyasr.h heliboard/app/src/main/jni/voice/
           mkdir -p heliboard/app/src/main/assets/voice
-          cp tinyasr/models/en-fa.tzf.gz tinyasr/models/silero_vad.onnx.gz \
-             heliboard/app/src/main/assets/voice/
-          gzip -t heliboard/app/src/main/assets/voice/en-fa.tzf.gz
-          gzip -t heliboard/app/src/main/assets/voice/silero_vad.onnx.gz
+          # Ship the models uncompressed as assets: aapt strips the .gz
+          # extension and decompresses .gz assets while packaging.
+          gzip -dc tinyasr/models/en-fa.tzf.gz > heliboard/app/src/main/assets/voice/en-fa.tzf
+          gzip -dc tinyasr/models/silero_vad.onnx.gz > heliboard/app/src/main/assets/voice/silero_vad.onnx
+          ls -lh heliboard/app/src/main/assets/voice/
           python3 tools/apply_patch.py heliboard
 
       - name: Build APK
@@ -91,7 +92,8 @@ jobs:
           APK=$(ls heliboard/app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK: $APK"
           ls -lh "$APK"
-          unzip -l "$APK" | grep -E "assets/voice/|lib/arm64-v8a/" || true
+          unzip -l "$APK" | grep -E "assets/voice/|lib/arm64-v8a/"
+          unzip -l "$APK" | grep -q "assets/voice/en-fa.tzf"
           AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$AAPT2" dump permissions "$APK" | tee permissions.txt
           grep -q "RECORD_AUDIO" permissions.txt

@@ -11,8 +11,16 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
+import helium314.keyboard.latin.utils.DeviceProtectedUtils
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -108,6 +116,80 @@ object VoiceDictation {
         }
     }
 
+    /**
+     * One-time HeliBoard FA defaults for existing installs (fresh installs get
+     * them from Defaults): keypress vibration, key borders, remember language
+     * per app, and no voice key in the toolbar (it lives in the bottom row).
+     */
+    fun applyFaDefaults(context: Context) {
+        try {
+            val prefs = DeviceProtectedUtils.getSharedPreferences(context)
+            if (prefs.getBoolean("fa_defaults_v2", false)) return
+            val edit = prefs.edit()
+            edit.putBoolean("vibrate_on", true)
+            edit.putBoolean("theme_key_borders", true)
+            edit.putBoolean("save_subtype_per_app", true)
+            for (key in listOf("toolbar_keys", "pinned_toolbar_keys")) {
+                val value = prefs.getString(key, null) ?: continue
+                edit.putString(key, value.replace("VOICE:true", "VOICE:false"))
+            }
+            edit.putBoolean("fa_defaults_v2", true)
+            edit.apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "applyFaDefaults failed", e)
+        }
+    }
+
+    private var bannerView: View? = null
+
+    /** Listening banner overlaid at the top of the keyboard (toolbar area). */
+    private fun showBanner(serviceRef: WeakReference<InputMethodService>, text: String) {
+        mainHandler.post {
+            val service = serviceRef.get() ?: return@post
+            try {
+                val decor = service.window?.window?.decorView as? ViewGroup ?: return@post
+                hideBannerLocked()
+                val density = service.resources.displayMetrics.density
+                val banner = TextView(service).apply {
+                    this.text = text
+                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        cornerRadius = 24f * density
+                        setColor(0xE6C62828.toInt())
+                    }
+                    setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
+                    elevation = 8f * density
+                }
+                val params = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    topMargin = (10 * density).toInt()
+                }
+                decor.addView(banner, params)
+                bannerView = banner
+                banner.animate().alpha(0.55f).setDuration(650).withEndAction {
+                    banner.animate().alpha(1f).setDuration(650).start()
+                }.start()
+            } catch (e: Exception) {
+                Log.e(TAG, "banner failed", e)
+            }
+        }
+    }
+
+    private fun hideBannerLocked() {
+        try {
+            (bannerView?.parent as? ViewGroup)?.removeView(bannerView)
+        } catch (_: Exception) {}
+        bannerView = null
+    }
+
+    private fun hideBanner() {
+        mainHandler.post { hideBannerLocked() }
+    }
+
     private fun startLocked(service: InputMethodService, lang: String) {
         state = State.LOADING
         stopRequested = false
@@ -122,13 +204,37 @@ object VoiceDictation {
         var sessionPtr = 0L
         var recorder: AudioRecord? = null
         val editor = EditorSync(serviceRef)
+        // Start recording immediately and buffer the audio while the model
+        // loads, so the first words are not lost.
+        val preBuffer = mutableListOf<FloatArray>()
+        var buffering = true
+        val bufferThread = thread(name = "tinyasr-prebuffer", isDaemon = true) {
+            try {
+                val rec = createRecorder()
+                if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
+                    recorder = rec
+                    rec.startRecording()
+                    val shorts = ShortArray(CHUNK_SAMPLES)
+                    while (buffering && !stopRequested && preBuffer.size < 60) {
+                        val read = rec.read(shorts, 0, shorts.size)
+                        if (read > 0) {
+                            synchronized(preBuffer) {
+                                preBuffer.add(FloatArray(read) { shorts[it] / 32768f })
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "pre-buffer failed", e)
+            }
+        }
         try {
             if (!TinyAsrNative.ensureLoaded()) {
                 fail(serviceRef, lang, "native library missing")
                 return
             }
             if (modelsPtr == 0L) {
-                postToast(serviceRef, msg(lang, loading = true))
+                showBanner(serviceRef, msg(lang, loading = true))
                 val (asrFile, vadFile) = extractModels(context)
                 val error = arrayOfNulls<String>(1)
                 modelsPtr = TinyAsrNative.nativeLoad(asrFile.absolutePath, vadFile.absolutePath, error)
@@ -144,20 +250,27 @@ object VoiceDictation {
                 return
             }
 
-            recorder = createRecorder()
-            if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            buffering = false
+            bufferThread.join(2000)
+            val rec = recorder
+            if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
                 fail(serviceRef, lang, "microphone unavailable")
                 return
             }
-            recorder.startRecording()
             synchronized(this) { if (state == State.LOADING) state = State.RECORDING }
-            postToast(serviceRef, if (lang == "fa") "🎙 در حال گوش دادن… برای پایان دوباره میکروفون را بزن" else "🎙 Listening… tap the mic again to finish")
+            showBanner(serviceRef, if (lang == "fa") "🎙 در حال گوش دادن… صحبت کنید" else "🎙 Listening… speak now")
             editor.begin()
+            synchronized(preBuffer) {
+                for (chunk in preBuffer) {
+                    editor.onEvents(TinyAsrNative.nativeSessionPush(sessionPtr, chunk), final = false)
+                }
+                preBuffer.clear()
+            }
 
             val shorts = ShortArray(CHUNK_SAMPLES)
             val startedAt = System.currentTimeMillis()
             while (!stopRequested && System.currentTimeMillis() - startedAt < MAX_RECORDING_MS) {
-                val read = recorder.read(shorts, 0, shorts.size)
+                val read = rec.read(shorts, 0, shorts.size)
                 if (read < 0) {
                     Log.e(TAG, "AudioRecord.read error $read")
                     break
@@ -168,13 +281,15 @@ object VoiceDictation {
                 editor.onEvents(json, final = false)
             }
 
-            recorder.stop()
+            rec.stop()
             val finalJson = TinyAsrNative.nativeSessionFinish(sessionPtr)
             editor.onEvents(finalJson, final = true)
         } catch (e: Exception) {
             Log.e(TAG, "dictation failed", e)
             fail(serviceRef, lang, e.message ?: e.javaClass.simpleName)
         } finally {
+            buffering = false
+            hideBanner()
             try { recorder?.release() } catch (_: Exception) {}
             if (sessionPtr != 0L) TinyAsrNative.nativeSessionFree(sessionPtr)
             synchronized(this) {

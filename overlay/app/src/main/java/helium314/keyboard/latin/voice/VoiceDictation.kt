@@ -365,7 +365,6 @@ object VoiceDictation {
         private val committedWords = mutableListOf<Word>()
         private var partialWords = listOf<Word>()
         private var basePrefix = ""       // leading space when dictating after existing text
-        private var writtenToEditor = ""  // prefix of fullText() already committed to the editor
 
         fun begin() {
             mainHandler.post {
@@ -387,7 +386,15 @@ object VoiceDictation {
                     val event = events.getJSONObject(i)
                     when (event.optString("type")) {
                         "commit" -> {
-                            committedWords += parseWords(event.optJSONArray("words"))
+                            val words = parseWords(event.optJSONArray("words"))
+                            committedWords += words
+                            // The last partial usually still contains these
+                            // words; drop them so they are not shown twice.
+                            var drop = 0
+                            while (drop < partialWords.size && drop < words.size &&
+                                partialWords[drop].text == words[drop].text
+                            ) drop++
+                            if (drop > 0) partialWords = partialWords.drop(drop)
                             sawCommit = true
                         }
                         "partial" -> {
@@ -432,21 +439,13 @@ object VoiceDictation {
         }
 
         private fun update(sawCommit: Boolean) {
+            // Show the whole dictation as composing text and replace it on
+            // every update. Committing incrementally while a composing
+            // region is active made editors repeat words.
             val text = fullText()
-            val committedText = if (committedWords.isEmpty()) "" else basePrefix + joinWords(committedWords)
             mainHandler.post {
                 val ic = serviceRef.get()?.currentInputConnection ?: return@post
-                if (sawCommit && committedText.isNotEmpty()) {
-                    // Write the final part for good, keeping a separating space
-                    // when a partial tail follows it.
-                    val target = committedText + if (partialWords.isNotEmpty()) " " else ""
-                    if (target.startsWith(writtenToEditor) && target.length > writtenToEditor.length) {
-                        ic.commitText(target.substring(writtenToEditor.length), 1)
-                        writtenToEditor = target
-                    }
-                }
-                val composing = if (text.startsWith(writtenToEditor)) text.substring(writtenToEditor.length) else text
-                ic.setComposingText(composing, 1)
+                ic.setComposingText(text, 1)
             }
         }
 
@@ -459,12 +458,8 @@ object VoiceDictation {
                     ic.finishComposingText()
                     return@post
                 }
-                val remainder = if (text.startsWith(writtenToEditor)) text.substring(writtenToEditor.length) else text
-                val withSpace = if (remainder.isNotEmpty() && !remainder.endsWith(" ") && !remainder.endsWith("\n")) {
-                    remainder + " "
-                } else remainder
-                if (withSpace.isNotEmpty()) ic.commitText(withSpace, 1) else ic.finishComposingText()
-                writtenToEditor = text
+                val withSpace = if (!text.endsWith(" ") && !text.endsWith("\n")) text + " " else text
+                ic.commitText(withSpace, 1)
             }
         }
     }

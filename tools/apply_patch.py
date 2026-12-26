@@ -39,7 +39,7 @@ patch("app/build.gradle.kts", [
     ('abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))',
      'abiFilters.addAll(listOf("arm64-v8a"))', 1),
     ('versionName = "4.3-beta2"',
-     'versionName = "4.3-beta2-fa2"', 1),
+     'versionName = "4.3-beta2-fa3"', 1),
     ('            applicationIdSuffix = ".debug"\n', '', 2),
     ('output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
      'output.outputFileName = "HeliBoardFA_${defaultConfig.versionName}-${variant.buildType}.apk"', 1),
@@ -73,6 +73,12 @@ patch("app/src/main/AndroidManifest.xml", [
 patch("app/src/main/java/helium314/keyboard/latin/settings/Defaults.kt", [
     ("import helium314.keyboard.latin.common.Constants.Separators\n"
      "import helium314.keyboard.latin.common.Constants.Subtype.ExtraValue\n", "", 1),
+    ("const val PREF_THEME_KEY_BORDERS = false",
+     "const val PREF_THEME_KEY_BORDERS = true", 1),
+    ("const val PREF_VIBRATE_ON = false",
+     "const val PREF_VIBRATE_ON = true", 1),
+    ("const val PREF_SAVE_SUBTYPE_PER_APP = false",
+     "const val PREF_SAVE_SUBTYPE_PER_APP = true", 1),
     ("const val PREF_SHOW_LANGUAGE_SWITCH_KEY = false",
      "const val PREF_SHOW_LANGUAGE_SWITCH_KEY = true", 1),
     ('''    const val PREF_ADDITIONAL_SUBTYPES = "de${Separators.SET}${ExtraValue.KEYBOARD_LAYOUT_SET}=MAIN:qwerty${Separators.SETS}" +
@@ -133,6 +139,11 @@ patch("app/src/main/java/helium314/keyboard/latin/LatinIME.java", [
             final String voiceLang = "fa".equals(mRichImm.getCurrentSubtypeLocale().getLanguage()) ? "fa" : "en";
             VoiceDictation.INSTANCE.toggle(this, voiceLang, mSettings.getCurrent().mShowsVoiceInputKey);
         }''', 1),
+    ('''    public void onCreate() {
+        mSettings.startListener();''',
+     '''    public void onCreate() {
+        VoiceDictation.INSTANCE.applyFaDefaults(this);
+        mSettings.startListener();''', 1),
     ('''    public void onFinishInputView(final boolean finishingInput) {
         StatsUtils.onFinishInputView();''',
      '''    public void onFinishInputView(final boolean finishingInput) {

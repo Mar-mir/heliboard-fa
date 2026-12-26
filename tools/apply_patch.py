@@ -35,10 +35,11 @@ def patch(rel_path: str, replacements: list[tuple[str, str, int]]) -> None:
 patch("app/build.gradle.kts", [
     ('applicationId = "helium314.keyboard"',
      'applicationId = "ir.rashad.heliboardfa"', 1),
+    ('targetSdk = 37', 'targetSdk = 35', 1),
     ('abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))',
      'abiFilters.addAll(listOf("arm64-v8a"))', 1),
     ('versionName = "4.3-beta2"',
-     'versionName = "4.3-beta2-fa1"', 1),
+     'versionName = "4.3-beta2-fa2"', 1),
     ('            applicationIdSuffix = ".debug"\n', '', 2),
     ('output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
      'output.outputFileName = "HeliBoardFA_${defaultConfig.versionName}-${variant.buildType}.apk"', 1),

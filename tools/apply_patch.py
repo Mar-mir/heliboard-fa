@@ -39,7 +39,7 @@ patch("app/build.gradle.kts", [
     ('abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))',
      'abiFilters.addAll(listOf("arm64-v8a"))', 1),
     ('versionName = "4.3-beta2"',
-     'versionName = "4.3-beta2-fa5"', 1),
+     'versionName = "4.3-beta2-fa6"', 1),
     ('            applicationIdSuffix = ".debug"\n', '', 2),
     ('output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"',
      'output.outputFileName = "HeliBoardFA_${defaultConfig.versionName}-${variant.buildType}.apk"', 1),

@@ -18,7 +18,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
-import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 
 /**
@@ -204,11 +203,11 @@ object VoiceDictation {
         }
     }
 
-    /** Copies the gzipped model assets to internal storage on first use. */
+    /** Copies the model assets to internal storage on first use. */
     private fun extractModels(context: Context): Pair<File, File> {
         val dir = File(context.filesDir, "voice").apply { mkdirs() }
-        val asr = extractAsset(context, "voice/en-fa.tzf.gz", File(dir, "en-fa.tzf"))
-        val vad = extractAsset(context, "voice/silero_vad.onnx.gz", File(dir, "silero_vad.onnx"))
+        val asr = extractAsset(context, "voice/en-fa.tzf", File(dir, "en-fa.tzf"))
+        val vad = extractAsset(context, "voice/silero_vad.onnx", File(dir, "silero_vad.onnx"))
         return asr to vad
     }
 
@@ -216,9 +215,7 @@ object VoiceDictation {
         if (target.exists() && target.length() > 0) return target
         val tmp = File(target.parentFile, target.name + ".tmp")
         context.assets.open(asset).use { input ->
-            GZIPInputStream(input).use { gzip ->
-                FileOutputStream(tmp).use { out -> gzip.copyTo(out, 64 * 1024) }
-            }
+            FileOutputStream(tmp).use { out -> input.copyTo(out, 64 * 1024) }
         }
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
